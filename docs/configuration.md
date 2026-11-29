@@ -50,6 +50,12 @@ Spring Boot binds most core values directly under `threadmill.*`, for example
 `threadmill.worker-count`, `threadmill.claim-batch-size`, and
 `threadmill.maintenance-lease-duration`.
 
+## Store Size Property
+
+| Setting | Default | Notes |
+|---|---:|---|
+| `threadmill.store.max-job-size` | `256KB` | Maximum serialized size of one job in every store the starter creates: in-memory, PostgreSQL, Oracle and Redis. Between `64KB` and `8MB`; `KB` and `MB` are binary units, and a plain number is bytes. The log, metadata and failure-detail budgets and the lifecycle reserve derive from it, so a new job gets the maximum minus up to 16 KiB. Every node and producer sharing a store must use the same value. An application-defined `JobStore` bean ignores it and takes the `JobStoreCapabilities` it is constructed with. See [Initial and lifecycle size budgets](#initial-and-lifecycle-size-budgets). |
+
 ## In-Memory Store Property
 
 Spring does not silently select volatile storage. When neither a durable store
@@ -139,10 +145,56 @@ correctness fallback.
 
 ### Initial and lifecycle size budgets
 
-The JSON serializer reserves up to 16 KiB (one quarter of smaller configured
-limits) for lifecycle data. With the default 256 KiB maximum, a newly submitted
-job must fit 240 KiB after normal log and failure-detail trimming. Rejection
-leaves its version unchanged and writes nothing.
+Every save serializes the whole job and checks it against the store's maximum
+job size: 256 KiB unless `threadmill.store.max-job-size` changes it. Without
+Spring, pass `JobStoreCapabilities.defaults().withMaxSerializedJobBytes(bytes)`
+(for Redis, `RedisJobStore.defaultCapabilities().withMaxSerializedJobBytes(bytes)`)
+to the store's constructor. The JSON serializer reserves up to 16 KiB of the
+maximum (one quarter of smaller maxima) for lifecycle data: claim ownership,
+retry decisions, and bounded history. A newly submitted job must fit the rest
+after normal log and failure-detail trimming; at the default that is 240 KiB.
+Rejection throws `OversizedJobException`, leaves the job's version unchanged,
+and writes nothing.
+
+The other budgets derive from the maximum:
+
+| Budget | Share of the maximum | Ceiling |
+|---|---|---|
+| Job log | a quarter | 64 KiB |
+| Metadata | a quarter | 64 KiB |
+| Failure and progress messages | an eighth | 32 KiB |
+| Lifecycle reserve | a quarter | 16 KiB |
+
+At 256 KiB and above every budget is at its ceiling, so a larger maximum only
+adds room for the payload:
+
+| `threadmill.store.max-job-size` | Room for a new job |
+|---|---:|
+| `64KB` (smallest) | 48 KiB |
+| `256KB` (default) | 240 KiB |
+| `1MB` | 1,008 KiB |
+| `8MB` (largest) | 8,176 KiB |
+
+The range is bounded on both sides. Below 64 KiB the lifecycle reserve would
+drop under the 16 KiB that the lifecycle guarantees are tested with. Above 8 MiB
+a job could not fit the [atomic bulk insert budget](#atomic-bulk-insert-limits),
+so neither `insertAll` nor an `after_commit` transaction could take it.
+
+Room has a cost. Every state transition rewrites the whole stored body: a job's
+full size is written when it is inserted, claimed, completed, and on every
+retry, and the dashboard reads it for job details. For data without a known,
+moderate ceiling, keep it in an application store and enqueue its id instead,
+or split the work into several jobs.
+
+Every node and producer sharing a store must use the same maximum. A node with
+a smaller maximum cannot save a job that a larger one admitted: it quarantines
+such a job when it claims it, and it cannot promote such a job out of
+`SCHEDULED` or `AWAITING`. Therefore:
+
+- **Raising** the value: deploy it to every node before anything produces jobs
+  that need the extra room.
+- **Lowering** the value: first make sure no unfinished job is larger than the
+  new budget. Finished jobs are not saved again unless an operator retries one.
 
 Progress messages are bounded like failure messages. If an attempted job still
 exceeds the overall encoded byte limit, the serializer progressively compacts

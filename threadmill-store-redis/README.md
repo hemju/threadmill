@@ -205,6 +205,14 @@ cleanup; expiry remains the fallback. This does not change at-least-once deliver
 features that need it should skip-or-degrade on Redis. `supportsExactCounts`
 and `supportsConcurrencyGroups` are both `true`.
 
+`RedisJobStore.defaultCapabilities()` returns this declaration with the default
+256 KiB job size. To change the size, pass
+`RedisJobStore.defaultCapabilities().withMaxSerializedJobBytes(bytes)` to a
+constructor that takes capabilities, such as
+`new RedisJobStore(config, new JsonJobSerializer(), capabilities)`; that keeps
+`supportsRichSearch = false`. Spring Boot does this for
+`threadmill.store.max-job-size`.
+
 ## Lettuce / connection management
 
 Default client is Lettuce. The store either owns the client (constructed

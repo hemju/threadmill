@@ -153,10 +153,26 @@ public final class RedisJobStore implements JobStore, AutoCloseable {
   }
 
   public RedisJobStore(RedisStoreConfig config) {
+    this(config, new JsonJobSerializer(), defaultCapabilities());
+  }
+
+  /**
+   * Creates a store that owns its client, connected from {@code config}, with
+   * an explicit serializer and capabilities. Derive the capabilities from
+   * {@link #defaultCapabilities()} so the store keeps declaring that it has no
+   * rich search, for example
+   * {@code defaultCapabilities().withMaxSerializedJobBytes(maxBytes)}.
+   */
+  public RedisJobStore(
+      RedisStoreConfig config, JobSerializer serializer, JobStoreCapabilities capabilities) {
+    // Checked before connecting: the client this constructor opens must not
+    // leak behind an argument error.
+    Objects.requireNonNull(serializer, "serializer");
+    Objects.requireNonNull(capabilities, "capabilities");
     this(
         connect(config),
-        new JsonJobSerializer(),
-        defaultCapabilities(),
+        serializer,
+        capabilities,
         true,
         config.safetyValidation(),
         RedisConnectionConfig.describe(config));
@@ -360,6 +376,27 @@ public final class RedisJobStore implements JobStore, AutoCloseable {
   @Override
   public JobStoreCapabilities capabilities() {
     return capabilities;
+  }
+
+  /**
+   * The capabilities a Redis store declares unless it is given others: the
+   * {@linkplain JobStoreCapabilities#defaults() default} size budgets, without
+   * rich search. Change the size with
+   * {@link JobStoreCapabilities#withMaxSerializedJobBytes(long)}, which keeps
+   * that declaration.
+   */
+  public static JobStoreCapabilities defaultCapabilities() {
+    return new JobStoreCapabilities(
+        JobStoreCapabilities.DEFAULT_MAX_SERIALIZED_BYTES,
+        JobStoreCapabilities.DEFAULT_MAX_JOB_LOG_BYTES,
+        JobStoreCapabilities.DEFAULT_MAX_FAILURE_METADATA_BYTES,
+        1000,
+        false,
+        true,
+        true,
+        true,
+        JobStoreCapabilities.DEFAULT_MAX_METADATA_BYTES,
+        JobStoreCapabilities.DEFAULT_MAX_STATE_HISTORY_ENTRIES);
   }
 
   @Override
@@ -2757,20 +2794,6 @@ public final class RedisJobStore implements JobStore, AutoCloseable {
 
   private static String blankToNull(String value) {
     return value == null || value.isBlank() ? null : value;
-  }
-
-  private static JobStoreCapabilities defaultCapabilities() {
-    return new JobStoreCapabilities(
-        JobStoreCapabilities.DEFAULT_MAX_SERIALIZED_BYTES,
-        JobStoreCapabilities.DEFAULT_MAX_JOB_LOG_BYTES,
-        JobStoreCapabilities.DEFAULT_MAX_FAILURE_METADATA_BYTES,
-        1000,
-        false,
-        true,
-        true,
-        true,
-        JobStoreCapabilities.DEFAULT_MAX_METADATA_BYTES,
-        JobStoreCapabilities.DEFAULT_MAX_STATE_HISTORY_ENTRIES);
   }
 
   @SuppressWarnings("unused")

@@ -46,6 +46,8 @@ public class ThreadmillOracleAutoConfiguration {
   @ConditionalOnBean(DataSource.class)
   @Conditional({OnRedisStoreNotConfigured.class, JdbcStoreSelection.OracleSelected.class})
   public JobStore threadmillJobStore(ThreadmillProperties properties, DataSource dataSource) {
+    var capabilities =
+        ThreadmillStoreCapabilities.configured(JobStoreCapabilities.defaults(), properties);
     LOG.info("Threadmill: using Oracle store wired from the application's DataSource");
     OracleJobStore.requireSupportedServer(dataSource);
     applyOracleSchemaMode(dataSource, properties.getStore().getOracle());
@@ -53,10 +55,10 @@ public class ThreadmillOracleAutoConfiguration {
       return new OracleJobStore(
           dataSource,
           new JsonJobSerializer(),
-          JobStoreCapabilities.defaults(),
+          capabilities,
           new SpringOracleTransactionBoundary(dataSource));
     }
-    return new OracleJobStore(dataSource);
+    return new OracleJobStore(dataSource, new JsonJobSerializer(), capabilities);
   }
 
   private static void applyOracleSchemaMode(

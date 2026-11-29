@@ -5,11 +5,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.hemju.threadmill.core.ConcurrencyMode;
+import com.hemju.threadmill.core.FailureDecision;
 import com.hemju.threadmill.core.Job;
 import com.hemju.threadmill.core.JobId;
 import com.hemju.threadmill.core.JobLog;
@@ -70,6 +74,85 @@ class JsonJobSerializerTest {
     assertThat(job.metadata().get("threadmill.timeoutSeconds")).contains("60");
     assertThat(job.spec().arguments().getFirst().serialized())
         .hasSize((int) caps.maxInitialJobBytes() - 1024);
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {64 * 1024, 1024 * 1024, 8 * 1024 * 1024})
+  void aConfiguredMaximumAdmitsANewJobUpToItsInitialBudgetAndNoFurther(long maxBytes) {
+    var caps = JobStoreCapabilities.defaults().withMaxSerializedJobBytes(maxBytes);
+    int room = payloadRoomAtInitialBudget(caps);
+
+    var atBudget = newJobWithPayload("x".repeat(room));
+    assertThat(utf8Length(serializer.serializeJob(atBudget.snapshot(), caps)))
+        .isEqualTo(caps.maxInitialJobBytes());
+
+    var overBudget = newJobWithPayload("x".repeat(room + 1));
+    assertThatThrownBy(() -> serializer.serializeJob(overBudget.snapshot(), caps))
+        .isInstanceOf(OversizedJobException.class)
+        .hasMessageContaining("exceeds limit of " + caps.maxInitialJobBytes());
+    assertThat(overBudget.version()).isZero();
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {64 * 1024, 8 * 1024 * 1024})
+  void aJobFillingAConfiguredInitialBudgetSurvivesRetriesAndEveryTerminalOutcome(long maxBytes) {
+    var caps = JobStoreCapabilities.defaults().withMaxSerializedJobBytes(maxBytes);
+    String payload = "x".repeat(payloadRoomAtInitialBudget(caps));
+    for (var outcome : List.of(JobState.SUCCEEDED, JobState.FAILED, JobState.QUARANTINED)) {
+      var job = newJobWithPayload(payload);
+      job = serializer.deserializeJob(serializer.serializeJob(job.snapshot(), caps));
+      for (int retry = 0; retry < 10; retry++) {
+        job = claimedRoundTrip(job, caps);
+        job.transitionTo(JobState.FAILED, Instant.now(), "engine.exception", "😀\"".repeat(1000));
+        job = serializer.deserializeJob(serializer.serializeJob(job.snapshot(), caps));
+        job.transitionTo(JobState.SCHEDULED, Instant.now(), "engine.retry", null);
+        job = serializer.deserializeJob(serializer.serializeJob(job.snapshot(), caps));
+        job.transitionTo(JobState.ENQUEUED, Instant.now(), "engine.promote", null);
+        job = serializer.deserializeJob(serializer.serializeJob(job.snapshot(), caps));
+      }
+      job = claimedRoundTrip(job, caps);
+      job.progress().update(0.8, "😀\"".repeat(100_000));
+      job.log().info("\"".repeat(300_000));
+      job.metadata().put("large-diagnostic", "\"".repeat(300_000));
+      job.setFailureDecision(FailureDecision.finalFailure());
+      job.transitionTo(outcome, Instant.now(), "test.terminal", "😀\"".repeat(100_000));
+
+      var persisted = serializer.deserializeJob(serializer.serializeJob(job.snapshot(), caps));
+
+      assertThat(persisted.currentState()).isEqualTo(outcome);
+      assertThat(persisted.attempts()).isEqualTo(11);
+      assertThat(persisted.failureDecision()).contains(FailureDecision.finalFailure());
+      assertThat(persisted.spec().arguments().getFirst().serialized()).isEqualTo(payload);
+    }
+  }
+
+  private Job claimedRoundTrip(Job job, JobStoreCapabilities caps) {
+    job.transitionTo(JobState.PROCESSING, Instant.now(), "engine.claim", null);
+    job.incrementAttempts();
+    job.assignOwner(NodeId.newId(), Instant.now());
+    return serializer.deserializeJob(serializer.serializeJob(job.snapshot(), caps));
+  }
+
+  /** ASCII payload length that makes a new job serialize to exactly its initial budget. */
+  private int payloadRoomAtInitialBudget(JobStoreCapabilities caps) {
+    int envelope = utf8Length(serializer.serializeJob(newJobWithPayload("").snapshot(), caps));
+    return Math.toIntExact(caps.maxInitialJobBytes() - envelope);
+  }
+
+  // A fixed id and creation time keep the envelope length identical across jobs.
+  private static final JobId FIXED_ID = JobId.newId();
+  private static final Instant FIXED_CREATED_AT = Instant.parse("2026-01-01T00:00:00.123456789Z");
+
+  private static Job newJobWithPayload(String payload) {
+    return Job.builder()
+        .id(FIXED_ID)
+        .createdAt(FIXED_CREATED_AT)
+        .spec(JobSpec.of("example.Handler", new JobArgument("example.Payload", payload)))
+        .build();
+  }
+
+  private static int utf8Length(String wire) {
+    return wire.getBytes(StandardCharsets.UTF_8).length;
   }
 
   @Test

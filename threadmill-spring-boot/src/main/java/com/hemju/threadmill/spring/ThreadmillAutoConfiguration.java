@@ -27,6 +27,7 @@ import com.hemju.threadmill.core.schedule.Scheduler;
 import com.hemju.threadmill.core.serialization.JobSerializer;
 import com.hemju.threadmill.core.serialization.JsonJobSerializer;
 import com.hemju.threadmill.core.store.JobStore;
+import com.hemju.threadmill.core.store.JobStoreCapabilities;
 import com.hemju.threadmill.store.memory.InMemoryJobStore;
 
 /**
@@ -94,6 +95,8 @@ public class ThreadmillAutoConfiguration {
     // ThreadmillPostgresAutoConfiguration, both @AutoConfigureBefore this one
     // and gated on their store class + configuration; this is the in-memory
     // fallback when neither matched.
+    var capabilities =
+        ThreadmillStoreCapabilities.configured(JobStoreCapabilities.defaults(), properties);
     if (!properties.getStore().getMemory().isEnabled()) {
       throw new IllegalStateException(
           "Threadmill has no durable JobStore. Configure threadmill.store.redis.*,"
@@ -102,7 +105,7 @@ public class ThreadmillAutoConfiguration {
     }
     LOG.warn(
         "Threadmill: using explicitly enabled in-memory store — jobs will not survive restart.");
-    return new InMemoryJobStore();
+    return new InMemoryJobStore(new JsonJobSerializer(), capabilities);
   }
 
   @Bean
