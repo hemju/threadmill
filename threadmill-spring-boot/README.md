@@ -16,7 +16,8 @@ clear message if it detects Spring Boot 3.x or earlier on the classpath.
 On engine start, `ThreadmillLifecycle` logs a single multi-line banner with
 the node id, store identity (e.g. `PostgreSQL 18.1 @ threadmill`,
 `Redis standalone host=localhost port=6379`, or
-`In-Memory (volatile, single-JVM)`), capability flags, lane / worker
+`In-Memory (volatile, single-JVM)`), the maximum job size and the room it
+leaves a new job (`maxJob=`, `maxInitialJob=`), capability flags, lane / worker
 breakdown, and the polling / maintenance cadences. It's the operator's
 single place to confirm "which engine, which store, which lanes" at boot time.
 
@@ -228,6 +229,7 @@ list). The most common:
 | `threadmill.remote-wake.enabled` | `true` | Publish cross-node wake hints for auto-configured Postgres / Redis stores. |
 | `threadmill.remote-wake.channel` | backend default | Optional channel override for deployment isolation. |
 | `threadmill.spring.enqueue-mode` | `after_commit` | `after_commit`, `join_transaction`, or `immediate`. |
+| `threadmill.store.max-job-size` | `256KB` | Maximum serialized size of one job in every auto-configured store, between `64KB` and `8MB`; the other size budgets derive from it. Use the same value on every node. See [Initial and lifecycle size budgets](../docs/configuration.md#initial-and-lifecycle-size-budgets). |
 | `threadmill.store.memory.enabled` | `false` | Explicitly allow volatile in-memory storage for development or tests. Without a durable store or this opt-in, startup fails. |
 | `threadmill.store.postgres.schema-mode` | `migrate` | `migrate`, `validate`, `none`, or `drop-and-migrate`. |
 | `threadmill.store.postgres.allow-destructive-schema-reset` | `false` | Required for `drop-and-migrate`; destroys stored Threadmill jobs. |

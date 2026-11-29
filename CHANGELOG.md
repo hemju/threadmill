@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Added `threadmill.store.max-job-size` (issue #145): the maximum serialized size
+  of one job in every store the Spring Boot starter creates (in-memory,
+  PostgreSQL, Oracle and Redis). It defaults to `256KB`, so leaving it unset
+  changes nothing, and accepts `64KB` to `8MB`, the atomic bulk-insert budget.
+  The log, metadata and failure-detail budgets and the lifecycle reserve derive
+  from it; at `256KB` and above only the room for the payload grows. Every node
+  and producer sharing a store must use the same value. See
+  [Initial and lifecycle size budgets](docs/configuration.md#initial-and-lifecycle-size-budgets).
+- Added `JobStoreCapabilities.withMaxSerializedJobBytes(long)`, which derives
+  those budgets for stores created without Spring, the public
+  `RedisJobStore.defaultCapabilities()`, and a
+  `RedisJobStore(RedisStoreConfig, JobSerializer, JobStoreCapabilities)`
+  constructor.
+- The startup banner shows the room a new job gets (`maxInitialJob=`) next to
+  the maximum.
+
 - Upgraded the OpenTelemetry API used by `threadmill-tracing` to 1.67.0,
   resolving GHSA-ccrj-gw8r-854m (quadratic CPU use when parsing crafted
   `tracestate` headers). Threadmill does not parse trace headers itself;

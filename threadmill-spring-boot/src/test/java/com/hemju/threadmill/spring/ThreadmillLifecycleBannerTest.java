@@ -12,6 +12,8 @@ import org.springframework.context.SmartLifecycle;
 import com.hemju.threadmill.core.engine.ProcessingNode;
 import com.hemju.threadmill.core.engine.ProcessingNodeConfig;
 import com.hemju.threadmill.core.engine.RemoteWakeChannel;
+import com.hemju.threadmill.core.serialization.JsonJobSerializer;
+import com.hemju.threadmill.core.store.JobStoreCapabilities;
 import com.hemju.threadmill.store.memory.InMemoryJobStore;
 
 class ThreadmillLifecycleBannerTest {
@@ -44,6 +46,18 @@ class ThreadmillLifecycleBannerTest {
     assertThat(banner).contains("Polling      : poll=");
     assertThat(banner).contains("Maintenance  : poll=");
     assertThat(banner).contains("Master lease : ");
+  }
+
+  @Test
+  void startupBannerShowsTheConfiguredMaximumAndTheInitialBudgetItLeaves() {
+    var caps = JobStoreCapabilities.defaults().withMaxSerializedJobBytes(1024 * 1024);
+    var store = new InMemoryJobStore(new JsonJobSerializer(), caps);
+    node = ProcessingNode.builder(store).build();
+
+    String banner = ThreadmillLifecycle.renderBanner(node);
+
+    assertThat(banner)
+        .contains("capabilities: maxJob=1048576B, maxInitialJob=1032192B, maxLog=65536B");
   }
 
   @Test

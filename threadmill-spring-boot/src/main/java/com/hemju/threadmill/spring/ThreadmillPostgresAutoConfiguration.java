@@ -59,6 +59,8 @@ public class ThreadmillPostgresAutoConfiguration {
   @ConditionalOnBean(DataSource.class)
   @Conditional({OnRedisStoreNotConfigured.class, JdbcStoreSelection.PostgresSelected.class})
   public JobStore threadmillJobStore(ThreadmillProperties properties, DataSource dataSource) {
+    var capabilities =
+        ThreadmillStoreCapabilities.configured(JobStoreCapabilities.defaults(), properties);
     LOG.info("Threadmill: using Postgres store wired from the application's DataSource");
     PostgresJobStore.requireSupportedServer(dataSource);
     applyPostgresSchemaMode(dataSource, properties.getStore().getPostgres());
@@ -66,10 +68,10 @@ public class ThreadmillPostgresAutoConfiguration {
       return new PostgresJobStore(
           dataSource,
           new JsonJobSerializer(),
-          JobStoreCapabilities.defaults(),
+          capabilities,
           new SpringPostgresTransactionBoundary(dataSource));
     }
-    return new PostgresJobStore(dataSource);
+    return new PostgresJobStore(dataSource, new JsonJobSerializer(), capabilities);
   }
 
   private static void applyPostgresSchemaMode(

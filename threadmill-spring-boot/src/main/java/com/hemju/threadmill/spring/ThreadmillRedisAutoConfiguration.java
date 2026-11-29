@@ -14,6 +14,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 
+import com.hemju.threadmill.core.serialization.JsonJobSerializer;
 import com.hemju.threadmill.core.store.JobStore;
 import com.hemju.threadmill.store.redis.RedisJobStore;
 import com.hemju.threadmill.store.redis.RedisStoreConfig;
@@ -43,13 +44,15 @@ public class ThreadmillRedisAutoConfiguration {
   @ConditionalOnMissingBean(JobStore.class)
   @Conditional(OnRedisStoreConfigured.class)
   public JobStore threadmillJobStore(ThreadmillProperties properties) {
+    var capabilities =
+        ThreadmillStoreCapabilities.configured(RedisJobStore.defaultCapabilities(), properties);
     var redis = properties.getStore().getRedis();
     if (redis.isResetOnStart() && !redis.isAllowDestructiveReset()) {
       throw new IllegalStateException("threadmill.store.redis.reset-on-start=true requires"
           + " threadmill.store.redis.allow-destructive-reset=true");
     }
     LOG.info("Threadmill: using Redis store");
-    var store = new RedisJobStore(redisStoreConfig(redis));
+    var store = new RedisJobStore(redisStoreConfig(redis), new JsonJobSerializer(), capabilities);
     if (redis.isResetOnStart()) {
       store.dropThreadmillKeys();
     }

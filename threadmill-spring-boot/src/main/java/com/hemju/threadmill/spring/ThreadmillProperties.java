@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.util.unit.DataSize;
 
 /**
  * Configuration properties bound from {@code threadmill.*}. Subset of
@@ -439,6 +440,18 @@ public class ThreadmillProperties {
 
   public static final class StoreProperties {
     private JdbcStoreType jdbcType;
+
+    // The default is a literal so the configuration processor records it; a
+    // test pins it to JobStoreCapabilities.DEFAULT_MAX_SERIALIZED_BYTES.
+    /**
+     * Maximum serialized size of one job in every store the starter creates
+     * (in-memory, PostgreSQL, Oracle, Redis). The log, metadata and
+     * failure-detail budgets and the lifecycle reserve derive from it; at 256KB
+     * and above only the room for the payload grows. Between 64KB and 8MB.
+     * Every node and producer sharing a store must use the same value.
+     */
+    private DataSize maxJobSize = DataSize.ofKilobytes(256);
+
     private MemoryProperties memory = new MemoryProperties();
     private PostgresProperties postgres = new PostgresProperties();
     private OracleProperties oracle = new OracleProperties();
@@ -455,6 +468,18 @@ public class ThreadmillProperties {
 
     public void setJdbcType(JdbcStoreType jdbcType) {
       this.jdbcType = jdbcType;
+    }
+
+    /**
+     * The maximum serialized size of one job in the store the starter creates;
+     * ignored when the application defines its own {@code JobStore} bean.
+     */
+    public DataSize getMaxJobSize() {
+      return maxJobSize;
+    }
+
+    public void setMaxJobSize(DataSize maxJobSize) {
+      this.maxJobSize = maxJobSize;
     }
 
     public MemoryProperties getMemory() {

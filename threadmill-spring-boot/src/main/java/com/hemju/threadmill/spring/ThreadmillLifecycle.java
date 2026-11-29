@@ -125,6 +125,8 @@ public final class ThreadmillLifecycle implements SmartLifecycle {
     b.append("│  Store        : ").append(store.describe()).append('\n');
     b.append("│                 capabilities: maxJob=")
         .append(caps.maxSerializedJobBytes())
+        .append("B, maxInitialJob=")
+        .append(caps.maxInitialJobBytes())
         .append("B, maxLog=")
         .append(caps.maxJobLogBytes())
         .append("B, exactCounts=")
